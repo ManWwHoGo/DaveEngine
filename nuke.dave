@@ -1,0 +1,150 @@
+gfx.init(1000, 700, "DAVE 3D ENGINE // FUS & MOUSE SHOOTER")
+gfx.mouse_lock(True)
+
+float cam_x = 0.0
+float cam_y = 0.5
+float cam_z = -8.0
+float yaw = 0.0
+float pitch = 0.0
+
+int COUNT = 250
+var cubes = gfx3d.buffer(COUNT)
+var alive = []
+
+fus init_world(int total) {
+    for i in range(total) {
+        float cx = (i % 15 - 7) * 2.5
+        float cy = ((i // 15) % 4) * 2.0 - 0.5
+        float cz = (i // 60) * 4.0 + 4.0
+        gfx3d.set_cube(cubes, i, cx, cy, cz, 1.1, i * 10, i * 15, 0)
+        alive.append(1)
+    }
+}
+
+fus update_cubes(int total) {
+    for i in range(total) {
+        if alive[i] == 1 {
+            int base = i * 7
+            cubes[base + 4] = cubes[base + 4] + 1.2
+            cubes[base + 5] = cubes[base + 5] + 1.8
+        }
+    }
+}
+
+init_world(COUNT)
+
+int score = 0
+int cooldown = 0
+int laser_timer = 0
+float last_t = time.timestamp()
+int fps = 60
+
+while gfx.loop(60) {
+    if gfx.key("ESC") {
+        gfx.mouse_lock(False)
+        sys.exit()
+    }
+
+    float now = time.timestamp()
+    float dt = now - last_t
+    last_t = now
+    if dt > 0 {
+        fps = math.round(1.0 / dt)
+    }
+
+    # Обзор мышью (dx, dy) + стрелки
+    var m = gfx.mouse()
+    yaw = yaw + m.dx * 0.15
+    pitch = pitch + m.dy * 0.15
+
+    if gfx.key("LEFT") {
+        yaw = yaw - 2.0
+    }
+    if gfx.key("RIGHT") {
+        yaw = yaw + 2.0
+    }
+    if pitch > 85.0 {
+        pitch = 85.0
+    }
+    if pitch < -85.0 {
+        pitch = -85.0
+    }
+
+    gfx3d.camera(cam_x, cam_y, cam_z, yaw, pitch)
+    var look = gfx3d.camera_dir()
+
+    # Движение WASD + Q/E
+    float fwd_x = look.dx
+    float fwd_z = look.dz
+    float right_x = fwd_z
+    float right_z = -fwd_x
+    float speed = 0.22
+
+    if gfx.key("W") {
+        cam_x = cam_x + fwd_x * speed
+        cam_z = cam_z + fwd_z * speed
+    }
+    if gfx.key("S") {
+        cam_x = cam_x - fwd_x * speed
+        cam_z = cam_z - fwd_z * speed
+    }
+    if gfx.key("D") {
+        cam_x = cam_x + right_x * speed
+        cam_z = cam_z + right_z * speed
+    }
+    if gfx.key("A") {
+        cam_x = cam_x - right_x * speed
+        cam_z = cam_z - right_z * speed
+    }
+    if gfx.key("E") {
+        cam_y = cam_y + speed
+    }
+    if gfx.key("Q") {
+        cam_y = cam_y - speed
+    }
+
+    gfx3d.camera(cam_x, cam_y, cam_z, yaw, pitch)
+    update_cubes(COUNT)
+
+    # Стрельба по левому клику мыши или пробелу (C++ Raycast)
+    if cooldown > 0 {
+        cooldown = cooldown - 1
+    }
+    if laser_timer > 0 {
+        laser_timer = laser_timer - 1
+    }
+
+    if (m.click or gfx.key("SPACE")) and cooldown == 0 {
+        cooldown = 8
+        laser_timer = 4
+        audio.beep(880, 40)
+
+        var hit = phys.raycast_cubes([cam_x, cam_y, cam_z], [look.dx, look.dy, look.dz], cubes, 150.0)
+        if hit.hit {
+            int idx = hit.index
+            if alive[idx] == 1 {
+                alive[idx] = 0
+                score = score + 10
+                audio.beep(1320, 60)
+                gfx3d.set_cube(cubes, idx, 0, -9999, 0, 0, 0, 0, 0)
+            }
+        }
+    }
+
+    # Отрисовка сцены (Z-буфер + твёрдые освещённые кубы)
+    gfx.fill("black")
+    gfx3d.floor(25, 2, -2.0, "gray")
+    gfx3d.solid_cubes(cubes, "cyan")
+
+    if laser_timer > 0 {
+        gfx.line(500, 700, 500, 350, "red", 4)
+        gfx.circle(500, 350, 12, "yellow")
+    }
+
+    # Прицел и HUD
+    gfx.line(488, 350, 512, 350, "green", 2)
+    gfx.line(500, 338, 500, 362, "green", 2)
+    gfx.text("FPS: " + str(fps) + "  |  C++ CORE: " + str(sys.accelerated), 20, 20, 20, "green")
+    gfx.text("SCORE: " + str(score) + " / " + str(COUNT * 10), 20, 50, 24, "yellow")
+    gfx.text("Mysh - Obzor | LKM / SPACE - Vystrel | WASD - Polet | ESC - Vyhod", 20, 665, 18, "white")
+}
